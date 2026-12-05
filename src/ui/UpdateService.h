@@ -19,6 +19,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 
 namespace igiris::ui {
@@ -52,6 +53,13 @@ public:
     // ce service ne devine aucun chemin, et surtout aucun chemin de distribution (§1).
     void setPaths(const QString &scriptPath, const QString &dataDir);
     void setCoversScript(const QString &scriptPath);
+
+    // Les emplacements OÙ le point d'entrée a cherché le script, quand il ne l'a trouvé
+    // nulle part. Sans eux, l'interface affichait « outil de mise à jour introuvable : »
+    // suivi d'une chaîne VIDE — constaté à l'écran sur une installation « port », où le
+    // binaire est copié seul sans son dossier tools/. Un message qui s'interrompt sur
+    // deux-points n'est pas une erreur verbatim (§15) : c'est une erreur avalée.
+    void setSearchedPaths(const QStringList &paths);
 
     bool    updateAvailable() const { return m_available; }
     bool    busy() const { return m_process.state() != QProcess::NotRunning; }
@@ -93,7 +101,8 @@ private:
     QProcess m_process;
     QTimer   m_poll;
 
-    QString m_scriptPath;
+    QString     m_scriptPath;
+    QStringList m_searchedPaths;
     QString m_dataDir;
     QString m_stageDir;
     QString m_stageFile;

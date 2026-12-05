@@ -990,6 +990,8 @@ int main(int argc, char *argv[])
             }
         }
         updates.setPaths(script, dataDir);
+        // Même quand la recherche échoue, l'interface doit pouvoir dire OÙ elle a cherché.
+        updates.setSearchedPaths(scripts);
 
         // Le constructeur de cache de vignettes, cherché aux mêmes endroits.
         QString covers;

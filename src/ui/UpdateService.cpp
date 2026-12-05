@@ -45,6 +45,11 @@ void UpdateService::setPaths(const QString &scriptPath, const QString &dataDir)
     emit stateChanged();
 }
 
+void UpdateService::setSearchedPaths(const QStringList &paths)
+{
+    m_searchedPaths = paths;
+}
+
 void UpdateService::setCoversScript(const QString &scriptPath)
 {
     m_coversScript = scriptPath;
@@ -103,7 +108,16 @@ void UpdateService::run(bool downloadIfNeeded)
     if (busy())
         return;
     if (m_scriptPath.isEmpty() || !QFileInfo::exists(m_scriptPath)) {
-        m_status = tr("outil de mise à jour introuvable : %1").arg(m_scriptPath);
+        // Chemin vide = le point d'entrée n'a rien trouvé. On DIT où on a cherché : sur un
+        // appareil sans clavier, ce message est la seule piste, et « introuvable : » suivi
+        // de rien n'en est pas une.
+        m_status = m_scriptPath.isEmpty()
+                       ? (m_searchedPaths.isEmpty()
+                              ? tr("outil de mise à jour introuvable — aucun emplacement "
+                                   "de recherche n'a été fourni")
+                              : tr("outil de mise à jour introuvable. Cherché dans : %1")
+                                    .arg(m_searchedPaths.join(QStringLiteral(" · "))))
+                       : tr("outil de mise à jour introuvable : %1").arg(m_scriptPath);
         emit stateChanged();
         return;
     }
