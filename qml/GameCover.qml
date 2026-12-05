@@ -20,7 +20,12 @@ Item {
     id: cover
 
     required property string source
-    property bool enabled: true
+    // « showCover » et PAS « enabled » : Item porte déjà une propriété `enabled`, qui
+    // gouverne l'interaction et se propage aux enfants. La redéclarer la MASQUAIT — ça
+    // fonctionnait, mais Qt 6.11 le signale désormais à chaque démarrage — et c'est la
+    // version de Qt qu'embarquent les images hôtes récentes,
+    // et le nom disait de toute façon autre chose que ce que la propriété fait.
+    property bool showCover: true
     property color frameColor: "#2a2a36"
     property color dimColor: "#8a8a9a"
 
@@ -39,7 +44,7 @@ Item {
     Text {
         anchors.centerIn: parent
         visible: image.status !== Image.Ready
-        text: cover.enabled ? "…" : "▯"
+        text: cover.showCover ? "…" : "▯"
         color: cover.dimColor
         font.pixelSize: 13
     }
@@ -49,7 +54,7 @@ Item {
 
         anchors.fill: parent
         // Vide quand les jaquettes sont coupées : aucune requête n'est même tentée.
-        source: cover.enabled ? cover.source : ""
+        source: cover.showCover ? cover.source : ""
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         cache: true

@@ -579,7 +579,7 @@ Window {
                 width: 33
                 height: 44
                 source: gameRow.coverRef
-                enabled: games.coversEnabled
+                showCover: games.coversEnabled
                 dimColor: theme.dim
             }
 

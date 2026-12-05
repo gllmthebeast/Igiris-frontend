@@ -5,7 +5,8 @@
 > d'autre. Plus le diff avec l'upstream est petit, moins le rebase coûte cher. »
 
 Établi sur l'image **Batocera 43.1 (bcm2712)**, en la montant en lecture seule — pas
-d'après la documentation.
+d'après la documentation. **Revérifié sur la 44 « Malachite » (image du 2026-11-15)** le
+2026-12-05, de la même façon : voir « Ce que la 44 change » en fin de fichier.
 
 ## ⚠️ La chaîne de démarrage dépend de l'ARCHITECTURE, pas de la version
 
@@ -113,6 +114,49 @@ en lecture seule et serait de toute façon écrasé à la mise à jour.
 3. la ligne d'`autostart` ci-dessus.
 
 Rien d'autre. Toute autre modification de l'upstream alourdit le rebase sans contrepartie.
+
+## Ce que la 44 « Malachite » change — vérifié dans l'image, le 2026-12-05
+
+Sortie le **2026-11-17**. Image montée et binaire exécuté dedans, comme pour la 43.1.
+
+| | 43.1 | **44** |
+|---|---|---|
+| Qt | 6.10.1 | **6.11.1** |
+| SQLite | 3.47.0 | **3.53.1** |
+| Systèmes dans `es_systems.cfg` | 224 | **226** |
+| Systèmes à BIOS (`batocera-systems`) | 108 | **110** |
+| `/usr/share/labwc/autostart` | présent | **présent**, + un bloc de reconnexion de l'écran de démarrage |
+| `emulationstation-standalone` | boucle + `--stop-rebooting` | **inchangés** — `REBOOT_FLAG`, `touch`, `while [ -e …]`, le désarmement : tout est au même endroit |
+| Nom du processus ES | `emulationstation` | **inchangé** → toujours `emulationstatio` tronqué à 15 (§7.1.1) |
+| Plugin Wayland | présent | présent |
+
+Notre binaire, compilé sous Qt 6.4, **tourne tel quel** dans la 44 : il annonce Qt 6.11.1,
+lit les 226 systèmes et rend l'interface complète.
+
+### ⚠️ La commande de lancement a changé de NOM, et ça n'a rien cassé
+
+```
+43.1   emulatorlauncher %CONTROLLERSCONFIG% -system %SYSTEM% -rom %ROM% …   (224 systèmes)
+44     batocera-launch   %CONTROLLERSCONFIG% -system %SYSTEM% -rom %ROM% …   (226 systèmes)
+```
+
+**C'est le scénario exact que le §1 interdisait de prendre à la légère** : « ne jamais
+hardcoder le chemin du script de lancement, on lit toujours la commande dans le fichier de
+description des systèmes ». Un frontend qui avait écrit `emulatorlauncher` quelque part ne
+lance plus un seul jeu sur la 44. Nous, zéro ligne à changer — et le test
+`no-distro-literals` garantit que ça reste vrai.
+
+### Ce qui est à revoir dans ce fichier
+
+**La règle « ARM = Wayland, x86_64 = X11 » n'est plus vraie en 44.** Le Pi 4, le Pi 1/Zero,
+H3/H5/H6, RK3328, S905 et le Khadas VIM4 passent à LabWC ; côté PC, les handhelds basculent
+sur l'image `x86_64-v3` en Wayland/LabWC tandis que l'image `x86_64` reste en Xorg pour les
+desktops Nvidia. **Ce n'est donc plus l'architecture qui décide du compositeur, c'est
+l'image.** Le diff d'une ligne reste valable dans les deux cas — seul le fichier à modifier
+diffère — mais le tableau plus haut ne doit plus se lire comme une règle d'architecture.
+
+À savoir aussi : les images ARM de la 44 ont une partition de boot de 8 Go et **ne tiennent
+plus sur une carte SD de 8 Go**.
 
 ## Dépendances à l'exécution
 

@@ -99,7 +99,7 @@ FocusScope {
         width: 105
         height: 140
         source: detail.coverRef
-        enabled: games.coversEnabled
+        showCover: games.coversEnabled
         dimColor: sheet.dimColor
     }
 
