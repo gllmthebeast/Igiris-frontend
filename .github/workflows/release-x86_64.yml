@@ -81,6 +81,28 @@ jobs:
           ls -1 igiris-frontend*.zip igiris-frontend*.deb 2>/dev/null
           sha256sum igiris-frontend*.zip igiris-frontend*.deb 2>/dev/null
 
+      # ⚠️ Pousser un TAG ne crée pas de release — constaté le 2026-12-05 sur v1.16.0 :
+      # l'archive x86_64 s'était construite correctement, puis l'étape suivante s'arrêtait
+      # sur « release not found ». Les releases précédentes avaient toutes été créées à la
+      # main, donc le workflow n'avait jamais rencontré le cas, alors que son déclencheur
+      # est justement le tag. Un build réussi dont l'artefact n'arrive nulle part est pire
+      # qu'un build raté : rien ne le signale à qui attend l'archive.
+      - name: S'assurer que la release existe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.tag.outputs.ref }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag déjà présente"
+          else
+            # --verify-tag : refuser de fabriquer une release sur un tag qui n'existe pas,
+            # plutôt que d'en créer un au passage. --notes-from-tag reprend le message
+            # d'annotation, qui dit déjà ce que la version change.
+            gh release create "$tag" --verify-tag --title "$tag" --notes-from-tag \
+              || gh release create "$tag" --verify-tag --title "$tag" \
+                   --notes "Artefacts attachés par le workflow."
+          fi
+
       # --clobber rend le workflow rejouable : une seconde exécution remplace l'asset au
       # lieu d'échouer sur un nom déjà pris.
       - name: Attacher à la release
