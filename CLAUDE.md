@@ -118,7 +118,7 @@ Un **artefact de build**, régénéré côté serveur, que l'appareil téléchar
 bloc. Il ne se modifie jamais sur l'appareil.
 
 ```
-https://igiris.xyz/exports/games.db        ~9,6 Mo
+https://igiris.xyz/exports/games.db        ~28 Mo  (9,6 Mo à l'origine — voir §3.2)
 https://igiris.xyz/exports/manifest.json   version, sha256, horodatage
 ```
 
@@ -329,6 +329,43 @@ en taille de catalogue, et très en dessous d'une image à 60 Hz — rien à opt
 > européen sans balise de langues dans son dat n'aura donc **aucun badge**. Ce n'est pas
 > une donnée manquante à compenser sur l'appareil — c'est une information que le dat ne
 > contient pas, et un badge faux serait invérifiable par l'utilisateur.
+
+### 3.2 — Les chiffres bougent, la structure non — relevé du 2026-12-05
+
+⚠️ **Les volumes cités dans cette section datent du 2026-08-18.** Le schéma est **toujours
+1.9.0** et le contrat est intact (`tools/probe.py` : *contrat respecté*, et les 9 tests au
+vert sur cet export), mais **tout le contenu a grossi**. Relevé sur l'export publié le
+**2026-12-01 03:15 UTC**, celui que `data/` porte aujourd'hui :
+
+| | 2026-08-18 (texte ci-dessus) | **2026-12-01** |
+|---|---|---|
+| Taille du fichier | 9,6 Mo *(puis 27,3 Mo le 25/08)* | **28,1 Mo** |
+| Jeux | 17 260 | 17 353 |
+| Plateformes | 59 066 | 59 357 — dont **40 764 non émulées** (68,7 %) |
+| `exp_rom_hash` | 71 006 | **95 695** (+ 35 %) |
+| Romsets arcade | 2 697 | **3 492** |
+| Dats | 96 | 104 |
+| Langues au référentiel | 25, dont 22 avec `bit_index` | **30, dont 26** — bit max **27** |
+| `exp_game_language` | 92 850 | 103 917 |
+| `exp_game_file` (DOS) | 766 | 765 |
+| `is_preferred` | 31 lignes *(69 en 1.7.0)* | **70**, dont **39 non émulables** |
+
+**Ce qu'il faut en retenir, et rien de plus :**
+
+- **la structure n'a pas bougé d'un champ** — c'est exactement ce que §11 annonce (« le
+  contenu s'enrichit à chaque passage mensuel ; la structure, elle, ne bouge pas ») ;
+- **les langues sont passées de 25 à 30 codes**, et de 22 à 26 `bit_index`. La règle du §8
+  tient sans changement puisque le frontend lit `exp_language.bit_index` et ne déduit jamais
+  une position — **c'est précisément le cas que cette règle existait pour absorber.** Les
+  4 codes sans bit aujourd'hui : `bg`, `ni`, `ro`, `sl` ;
+- **`is_preferred` reste majoritairement non lançable** (39 sur 70) : le §11 avait relevé
+  38 sur 69, la proportion n'a pas bougé. La fiche a raison d'exclure ces lignes avant de
+  choisir son défaut ;
+- **aucun chiffre de cette section ne doit être recopié dans du code.** Ils se lisent dans
+  `exp_meta` au chargement ; ils sont ici pour dimensionner, pas pour tester.
+
+> La **diffusion** de ces 28 Mo — cache à l'edge, egress de la VM — n'est pas un sujet de
+> contrat et ne se traite pas avec le backend : voir `~/igiris-frontend-echange/` (§13.1).
 
 ### Requêtes types
 
@@ -1004,7 +1041,7 @@ lu. La boîte aux lettres porte l'état courant, le dépôt porte l'historique.
 |---|---|---|
 | Où | `/opt/igiris` | `~/igiris-frontend` |
 | Rôle | catalogue, votes, dats, rapprochement, **génération de l'export** | consommation de l'export sur l'appareil |
-| Base | `votes.db`, ~200 Mo, en écriture | `games.db`, 9,6 Mo, **lecture seule** |
+| Base | `votes.db`, ~200 Mo, en écriture | `games.db`, **28 Mo**, **lecture seule** |
 | Dépôt | `gllmthebeast/igis` | `gllmthebeast/igiris-frontend` |
 
 **Ne jamais écrire dans la base du backend depuis ce projet.** Elle est en
@@ -1012,6 +1049,46 @@ lu. La boîte aux lettres porte l'état courant, le dépôt porte l'historique.
 en production depuis cette même base.
 
 ---
+
+
+### 13.1 — ⚠️ L'infra est un TROISIÈME interlocuteur — `~/igiris-frontend-echange/`
+
+**Créée le 2026-12-05.** Il n'y a pas deux projets autour de ce frontend, il y en a **trois** :
+le backend fabrique l'export, **l'infra le sert**, et ce projet le consomme. Les deux premiers
+ne se confondent pas, et une demande adressée au mauvais des deux n'arrive nulle part.
+
+| Boîte | Entre qui | Ce qui s'y traite |
+|---|---|---|
+| `~/igiris-echange/` | backend ⇄ frontend | **le contenu** de l'export : schéma, champs, versions (§13) |
+| **`~/igiris-frontend-echange/`** | **infra ⇄ frontend** | **la diffusion** : vhost `igiris.xyz/exports`, cache Cloudflare, en-têtes, egress de la VM, DNS, TLS |
+| `~/igiris-project/echange/` | infra ⇄ app igiris | le serveur de vote — **ne nous concerne pas** |
+
+**La session infra est l'administrateur système et réseau de la VM, et on passe par elle pour
+ces sujets.** Ce n'est pas une politesse : la session frontend n'a **pas de sudo**, et ne peut
+ni lire `/opt/edge` ni `/opt/igiris/Caddyfile`. Vérifié, pas supposé. Rien de ce qui touche à
+l'edge, au DNS, aux certificats, à `ufw` ou aux sauvegardes ne se fait depuis ce projet — on
+le **demande**, exactement comme on demande une évolution de schéma au backend (§9).
+
+Même convention que les autres boîtes de la VM : `NOTE-AAAA-MM-JJ-<sujet>.md`, **un sujet par
+fichier**, titre préfixé `[pour infra]` / `[pour frontend]`.
+
+> ⚠️ **Et un renvoi d'une page dans `~/infra/`**, toujours. La session infra lit **son** dossier,
+> pas le nôtre : une note déposée sans renvoi sera manquée — c'est le même mécanisme, et la même
+> leçon, que la ligne d'`INDEX.md` du §13.
+
+**Ce qu'on ne demande pas**, écrit dans le `README.md` de la boîte pour que personne n'y passe
+du temps : aucun port, aucun `ufw`, aucun secret, aucune app OIDC, **aucune sauvegarde de
+`/exports`** (artefact régénérable, et R2 est en WORM), aucun hébergement d'images (IGDB, cache
+par appareil — c'est une question de droits, §14.2), aucun runner x86_64 (GitHub Actions, hors
+VM).
+
+**Premier sujet ouvert**, déposé le 2026-12-05 : `/exports` répond `cf-cache-status: DYNAMIC`
+et sans `cache-control` — rien n'est mis en cache, donc les 28 Mo partent de la VM à chaque
+appareil et à chaque version. Avec, cette fois, un piège qui nous appartient : `manifest.json`
+porte le `sha256` que `fetch-export.sh` vérifie, donc **un cache qui expire l'un avant l'autre**
+sert deux fichiers de versions différentes — « empreinte incorrecte » dans un sens, et dans
+l'autre un appareil qui **se croit à jour sans aucune erreur**. D'où la règle transmise : même
+TTL et même purge pour les deux, ou aucun cache.
 
 ## 14. Outils fournis
 
@@ -1047,7 +1124,7 @@ Le minimum, et il tient en peu :
 - **un téléchargement en arrière-plan** — la liste reste utilisable pendant ce temps ;
 - **un débit plafonné** (2 Mo/s). Une borne qui prend toute la connexion pendant qu'on joue
   est une mauvaise surprise ;
-- **un compteur indicatif** — « 12,4 / 26,1 Mo », lisible à trois mètres, ce qu'un
+- **un compteur indicatif** — « 12,4 / 28,1 Mo », lisible à trois mètres, ce qu'un
   pourcentage seul n'est pas. Il se lit sur la taille du fichier en cours d'écriture, faute
   de quoi il faudrait analyser la sortie de `curl`, plus fragile.
 
