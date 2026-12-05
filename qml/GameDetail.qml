@@ -244,12 +244,14 @@ FocusScope {
             required property string emulators
             required property string driverStatus
             required property int releaseYear
+            required property var missingBios
             required property int index
 
             width: ListView.view.width
             // Deux hauteurs seulement, selon qu'il y ait ou non des langues : la fiche
             // compte quelques lignes, pas 7 581 — le coût d'un layout variable y est nul.
             height: 56 + (languages.length > 0 ? 12 : 0) + (hardware.length > 0 ? 20 : 0)
+                       + (platformRow.missingBios.length > 0 ? 20 : 0)
 
             // 0 noir, 1 rouge, 2 vert — l'ordre de l'énumération du modèle.
             Rectangle {
@@ -298,6 +300,40 @@ FocusScope {
                           + (platformRow.emulators.length > 0
                              ? "  ·  " + platformRow.emulators : "")
                     color: platformRow.driverStatus === "preliminary" ? "#d8a657" : sheet.dimColor
+                    font.pixelSize: 15
+                }
+
+                // ⚠️ Un système VERT dont le BIOS manque ne lancera rien, et rien ne le
+                // disait : l'utilisateur voyait une pastille verte, appuyait, et retombait
+                // sur son écran d'accueil sans un mot. C'est l'HÔTE qui fournit cette
+                // information — il connaît les fichiers attendus et leurs empreintes — et
+                // elle n'apparaît qu'ici, parce qu'elle dépend de l'appareil, pas du jeu.
+                //
+                // Le libellé sépare les deux cas que l'hôte distingue : un fichier absent
+                // s'obtient, un fichier dont l'empreinte ne correspond pas s'examine. Les
+                // confondre enverrait chercher ce qu'on possède déjà.
+                Text {
+                    visible: platformRow.missingBios.length > 0
+                    text: {
+                        if (platformRow.missingBios.length === 0)
+                            return ""
+                        let douteux = 0
+                        for (let i = 0; i < platformRow.missingBios.length; ++i)
+                            if (platformRow.missingBios[i].mismatch)
+                                ++douteux
+                        const absents = platformRow.missingBios.length - douteux
+                        let bouts = []
+                        if (absents > 0)
+                            bouts.push(absents === 1 ? "BIOS manquant : "
+                                           + platformRow.missingBios[0].file
+                                       : absents + " BIOS manquants")
+                        if (douteux > 0)
+                            bouts.push(douteux === 1
+                                       ? "1 BIOS présent dont l'empreinte ne correspond pas"
+                                       : douteux + " BIOS dont l'empreinte ne correspond pas")
+                        return "⚠  " + bouts.join("  ·  ")
+                    }
+                    color: "#d8a657"
                     font.pixelSize: 15
                 }
 

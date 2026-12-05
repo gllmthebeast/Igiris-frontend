@@ -35,6 +35,35 @@ const char *const kHostFrontendNames[] = {
 // « emulationstation » (16) s'y lit donc « emulationstatio » (15).
 constexpr int kCommMaxLength = 15;
 
+// Le vérificateur de BIOS de l'hôte. Il connaît, par système, les fichiers attendus et
+// leurs empreintes — 110 systèmes dans l'image 44, 108 dans la 43.1 — et il les VÉRIFIE
+// par MD5. C'est pour ça qu'on l'appelle au lieu d'embarquer une table : la nôtre
+// périmerait à chaque version de l'hôte, et personne ne s'en apercevrait.
+const char *const kBiosCheckerName = "batocera-systems";
+
+// Ce que son format de sortie dit, et qu'il ne faut pas confondre (voir MissingBios::Issue).
+const char *const kBiosAbsentToken   = "MISSING";
+const char *const kBiosMismatchToken = "UNTESTED";
+
+// Il hashe des fichiers de BIOS : sur une carte SD lente, ce n'est pas instantané. Borné,
+// parce qu'un vérificateur qui ne rend jamais la main bloquerait l'ouverture d'une fiche.
+constexpr int kBiosCheckTimeoutMs = 20000;
+
+// Une empreinte MD5 telle que l'hôte les imprime : 32 caractères hexadécimaux. Ce test
+// est ce qui permet de séparer les empreintes du chemin sans compter les espaces.
+bool estEmpreinteMd5(const QString &token)
+{
+    if (token.size() != 32)
+        return false;
+    for (const QChar c : token) {
+        if (!((c >= QLatin1Char('0') && c <= QLatin1Char('9'))
+              || (c >= QLatin1Char('a') && c <= QLatin1Char('f'))
+              || (c >= QLatin1Char('A') && c <= QLatin1Char('F'))))
+            return false;
+    }
+    return true;
+}
+
 const char *const kDetectionMarkers[] = {
     "usr/share/batocera",
     "userdata/system",
@@ -103,6 +132,12 @@ Capabilities BatoceraAdapter::capabilities() const
     // rien est pire qu'une entrée grisée qui dit pourquoi (§1).
     if (hostSettingsCommand().isValid())
         caps |= Capability::HostSettings;
+
+    // Même règle que ci-dessus : déclarée seulement si le vérificateur est RÉELLEMENT là.
+    // Sans lui, se taire — « aucun BIOS manquant » serait une affirmation qu'on ne peut
+    // pas tenir.
+    if (!biosCheckerPath().isEmpty())
+        caps |= Capability::BiosCheck;
 
     return caps;
 }
@@ -432,6 +467,148 @@ bool BatoceraAdapter::launch(const SystemEntry &system, const QString &romPath,
     if (error)
         error->clear();
     return true;
+}
+
+QString BatoceraAdapter::biosCheckerPath() const
+{
+    // D'abord sous la racine de l'adaptateur — c'est ce qui rend le cas vérifiable sur une
+    // image montée, sans rien exécuter de la machine hôte. Même ordre que pour le frontend
+    // de l'hôte, et pour la même raison.
+    const QString local = absolutePath(QStringLiteral("usr/bin/%1")
+                                           .arg(QLatin1String(kBiosCheckerName)));
+    if (QFileInfo(local).isExecutable())
+        return local;
+
+    // Puis le PATH, pour le cas normal d'un appareil où l'adaptateur est enraciné sur « / ».
+    return QStandardPaths::findExecutable(QLatin1String(kBiosCheckerName));
+}
+
+QList<MissingBios> BatoceraAdapter::parseBiosReport(const QString &output)
+{
+    // Le format, tel que l'outil de l'hôte l'imprime :
+    //
+    //     > psx
+    //     MISSING  924e392ed05558ffdb115408c263dccf bios/scph1001.bin
+    //     UNTESTED dc2b9bf8… or 924e392e…            bios/scph1001.bin
+    //     MISSING  -                                bios/adam.zip
+    //
+    // Une ligne « > » ouvre un système, les suivantes lui appartiennent. On lit ce qu'on
+    // reconnaît et on IGNORE le reste : une version future peut ajouter une ligne, et ça
+    // ne doit pas faire disparaître les systèmes déjà lus.
+    //
+    // ⚠️ DEUX champs de largeur variable se suivent, et c'est tout le problème :
+    //
+    //   • l'hôte 44 imprime « a or b » quand PLUSIEURS empreintes conviennent — la 43.1
+    //     n'en imprimait qu'une. Découper sur le deuxième espace met « or <md5> » dans le
+    //     nom de fichier. Constaté en exerçant le cas sur l'image 44, pas déduit ;
+    //   • un chemin peut contenir des espaces : « bios/Machines/COL - ColecoVision/
+    //     coleco.rom » existe réellement. Prendre le DERNIER mot le tronque.
+    //
+    // D'où la seule règle qui tient debout : consommer en tête ce qui est une empreinte
+    // (32 hexadécimaux), le « - » qui dit « aucune », et les « or » qui les séparent ;
+    // tout ce qui reste est le chemin, espaces compris.
+    QList<MissingBios> result;
+    QString            current;
+
+    const auto lines = output.split(QLatin1Char('\n'));
+    for (const QString &raw : lines) {
+        const QString line = raw.trimmed();
+        if (line.isEmpty())
+            continue;
+
+        if (line.startsWith(QLatin1Char('>'))) {
+            current = line.mid(1).trimmed();
+            continue;
+        }
+
+        // Hors d'un système, une ligne d'état ne veut rien dire — ni à qui l'attribuer, ni
+        // quoi en faire. On la laisse tomber plutôt que de l'attribuer au hasard.
+        if (current.isEmpty())
+            continue;
+
+        const auto parts = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() < 3)
+            continue;
+
+        MissingBios entry;
+        entry.system = current;
+        if (parts.first() == QLatin1String(kBiosAbsentToken))
+            entry.issue = MissingBios::Issue::Absent;
+        else if (parts.first() == QLatin1String(kBiosMismatchToken))
+            entry.issue = MissingBios::Issue::Mismatch;
+        else
+            continue; // état inconnu : on ne devine pas ce qu'il signifie
+
+        int j = 1;
+        for (; j < parts.size(); ++j) {
+            const QString &tok = parts.at(j);
+            // « - » : l'outil n'a pas d'empreinte à annoncer. On le consomme sans le
+            // garder — le recopier afficherait un tiret à la place d'un MD5.
+            if (tok == QLatin1String("-") || tok == QLatin1String("or"))
+                continue;
+            if (estEmpreinteMd5(tok)) {
+                entry.expectedMd5.append(tok);
+                continue;
+            }
+            break; // premier jeton qui n'est pas une empreinte : le chemin commence ici
+        }
+        if (j >= parts.size())
+            continue; // une ligne sans chemin ne désigne aucun fichier
+
+        entry.file = parts.mid(j).join(QLatin1Char(' '));
+        result.append(entry);
+    }
+    return result;
+}
+
+QList<MissingBios> BatoceraAdapter::missingBios(QString *error) const
+{
+    if (error)
+        error->clear();
+
+    const QString checker = biosCheckerPath();
+    if (checker.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("vérificateur de BIOS introuvable : %1 n'est ni sous "
+                                    "%2usr/bin ni dans le PATH")
+                         .arg(QLatin1String(kBiosCheckerName), m_root);
+        return {};
+    }
+
+    QProcess proc;
+    proc.setProgram(checker);
+    proc.start();
+    if (!proc.waitForStarted(5000)) {
+        if (error)
+            *error = QStringLiteral("%1 n'a pas démarré : %2").arg(checker, proc.errorString());
+        return {};
+    }
+    if (!proc.waitForFinished(kBiosCheckTimeoutMs)) {
+        proc.kill();
+        proc.waitForFinished(2000);
+        if (error)
+            *error = QStringLiteral("%1 n'a pas répondu en %2 s").arg(checker)
+                         .arg(kBiosCheckTimeoutMs / 1000);
+        return {};
+    }
+
+    const QString out = QString::fromLocal8Bit(proc.readAllStandardOutput());
+    const QString err = QString::fromLocal8Bit(proc.readAllStandardError()).trimmed();
+
+    // Code de sortie non nul ET rien d'exploitable : on le DIT, verbatim (§15). Un
+    // vérificateur en panne ne doit jamais se lire comme « tout va bien ».
+    if (proc.exitStatus() != QProcess::NormalExit || (proc.exitCode() != 0 && out.isEmpty())) {
+        if (error) {
+            *error = QStringLiteral("%1 a échoué (code %2)").arg(checker).arg(proc.exitCode());
+            // Le message de l'outil est recopié TEL QUEL : c'est lui qui dit pourquoi, et
+            // le reformuler ferait perdre la seule information utile (§15).
+            if (!err.isEmpty())
+                *error += QStringLiteral(" : ") + err;
+        }
+        return {};
+    }
+
+    return parseBiosReport(out);
 }
 
 } // namespace igiris::platform

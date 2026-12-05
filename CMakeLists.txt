@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 # SemVer strict (CLAUDE.md §15) : cette version est la seule source de vérité.
 # Elle alimente version.h, et c'est elle qu'affiche `igiris-frontend --version`.
-project(igiris-frontend VERSION 1.15.2 LANGUAGES CXX)
+project(igiris-frontend VERSION 1.16.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -215,6 +215,10 @@ target_link_libraries(test-game-list-model PRIVATE igiris-ui Qt6::Test)
 add_test(NAME game-list-model COMMAND test-game-list-model)
 # Ce test construit une QGuiApplication : sans écran, il lui faut la plateforme offscreen.
 set_tests_properties(game-list-model PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(test-bios-report tests/test_bios_report.cpp)
+target_link_libraries(test-bios-report PRIVATE igiris-platform Qt6::Test)
+add_test(NAME bios-report COMMAND test-bios-report)
 
 add_executable(test-update-service tests/test_update_service.cpp)
 target_link_libraries(test-update-service PRIVATE igiris-ui Qt6::Test)

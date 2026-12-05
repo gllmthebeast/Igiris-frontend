@@ -40,6 +40,13 @@ public:
     bool          hostFrontendIsRunning() const override;
     QString       hostReturnLabel() const override;
 
+    // (7) Les BIOS qui manquent, d'après le vérificateur de l'hôte.
+    QList<MissingBios> missingBios(QString *error) const override;
+
+    // Le découpage du rapport, isolé et PUR : c'est lui qui se teste, sans rien exécuter.
+    // Même raison que buildLaunchCommand face à launch().
+    static QList<MissingBios> parseBiosReport(const QString &output);
+
 private:
     // Rendre EmulationStation quittable, le temps d'une visite. Voir le commentaire dans
     // le .cpp : son lanceur boucle, et sans ça l'utilisateur ne revient jamais ici.
@@ -55,6 +62,7 @@ public:
 
 private:
     QString absolutePath(const QString &relative) const;
+    QString biosCheckerPath() const;
 
     QString m_root;
 };

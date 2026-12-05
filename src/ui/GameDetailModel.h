@@ -105,6 +105,14 @@ public:
         // confondre avec l'année du jeu affichée en tête de fiche : 42 % des lignes en
         // diffèrent, et c'est précisément ce que cette liste sert à montrer.
         ReleaseYearRole,
+        // Les BIOS que l'HÔTE réclame pour ce système et n'a pas. Liste de
+        // { file, md5, mismatch } — vide quand il ne manque rien, ou quand la
+        // distribution n'expose pas de vérificateur (les deux se distinguent par la
+        // capacité BiosCheck, jamais par cette liste).
+        //
+        // Pourquoi en fiche et pas en vue liste : c'est une propriété du SYSTÈME sur CET
+        // appareil, pas du jeu. La liste resterait identique sur 17 353 lignes.
+        MissingBiosRole,
     };
 
     explicit GameDetailModel(QObject *parent = nullptr);
@@ -183,6 +191,7 @@ private:
         QString      emulators;
         QString      driverStatus;
         int          releaseYear = 0;
+        QVariantList missingBios;
     };
 
     // Rang d'affichage d'une langue : possédée d'abord, puis l'ordre des bits, puis les
@@ -192,7 +201,13 @@ private:
     const catalog::ExportDatabase   *m_db      = nullptr;
     const platform::PlatformAdapter *m_adapter = nullptr;
 
+    // Le rapport de l'hôte, relevé UNE fois et indexé par système : ouvrir une fiche ne
+    // doit pas relancer un outil qui hashe des fichiers de BIOS.
+    void refreshMissingBios();
+
     QHash<QString, platform::SystemEntry> m_localSystems;
+    QHash<QString, QVariantList>          m_missingBios;
+    QString                               m_biosError;
     QHash<QString, QString>               m_ownedRoms;
     QSet<QString>                         m_ownedRomKeys;
     QList<catalog::Language>              m_languages;

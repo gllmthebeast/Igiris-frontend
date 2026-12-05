@@ -3,7 +3,7 @@
 // L'adaptateur de plateforme — CLAUDE.md §1.
 //
 // Tout ce qui est spécifique à une distribution est isolé derrière cette interface, qui
-// expose EXACTEMENT SIX choses :
+// expose EXACTEMENT SEPT choses :
 //
 //   1. FOURNIR les systèmes déclarés (les localiser ET lire leur format)
 //   2. résoudre une platform_key du catalogue vers le nom de système local
@@ -11,6 +11,7 @@
 //   4. lancer — construire et exécuter la commande, substitution de %ROM%
 //   5. localiser l'export sur cet appareil
 //   6. rendre la main à l'interface de RÉGLAGES de l'hôte
+//   7. dire quels systèmes n'ont pas le BIOS qu'ils réclament
 //
 // ⚠️ La cinquième est arrivée APRÈS coup, et l'oubli avait un coût visible : sur Batocera
 // l'application affichait « 0 jeux ». L'installateur dépose l'export dans /userdata, la
@@ -23,6 +24,12 @@
 // bluetooth, l'audio, la résolution et la mise à jour du système vivent tous dans
 // EmulationStation : le masquer, c'est les rendre inatteignables. On ne réimplémente rien
 // — le §0 interdit les addons et le §12 interdit de forker ES — on lui rend l'écran.
+//
+// ⚠️ La septième ne calcule RIEN. L'hôte connaît déjà, pour chaque système, les fichiers
+// de BIOS attendus et leur empreinte — Batocera embarque la liste ET son vérificateur. On
+// l'interroge, on ne refait pas son travail : exactement le raisonnement du §0, qui veut
+// que l'appareil fasse des lookups et jamais des rapprochements. Un frontend qui
+// embarquerait sa propre table d'empreintes la verrait périmer à chaque version de l'hôte.
 //
 // Plus la déclaration de capacités : une distribution qui ne sait pas faire quelque chose
 // le dit, et l'interface s'adapte au lieu de planter.
@@ -53,9 +60,34 @@ enum class Capability : quint32 {
     // NON déclarée quand le binaire de réglages est introuvable : mieux vaut une entrée
     // grisée qui s'explique qu'un bouton qui ne fait rien.
     HostSettings = 1u << 5,
+    // Sait dire quels BIOS manquent (§1, responsabilité 7). NON déclarée quand le
+    // vérificateur de l'hôte est introuvable : l'interface se tait alors, plutôt que de
+    // laisser croire que tous les BIOS sont là.
+    BiosCheck = 1u << 6,
 };
 Q_DECLARE_FLAGS(Capabilities, Capability)
 Q_DECLARE_OPERATORS_FOR_FLAGS(Capabilities)
+
+// Un BIOS que l'hôte réclame et qu'il n'a pas — tel que l'hôte le déclare, jamais déduit.
+struct MissingBios {
+    // Deux situations que l'hôte distingue, et qu'il ne faut pas confondre à l'affichage.
+    enum class Issue {
+        // Le fichier n'est pas là. L'utilisateur doit le fournir.
+        Absent,
+        // Le fichier est là mais son empreinte ne correspond à AUCUNE de celles attendues.
+        // Ce n'est pas la même information : le BIOS est peut-être une variante légitime
+        // non référencée, ou un fichier corrompu, ou tout autre chose. Le dire « absent »
+        // enverrait l'utilisateur chercher ce qu'il possède déjà.
+        Mismatch,
+    };
+
+    QString system; // nom de système LOCAL (« psx ») — la même clé que SystemEntry::name
+    QString file;   // chemin attendu, tel que l'hôte l'écrit
+    // Les empreintes acceptées — PLUSIEURS sont possibles : plusieurs révisions d'un même
+    // BIOS conviennent souvent. Vide quand l'hôte n'en publie aucune.
+    QStringList expectedMd5;
+    Issue       issue = Issue::Absent;
+};
 
 // Une façon de lancer un système. Le format en autorise PLUSIEURS par système, chacune
 // étiquetée — constaté dans un vrai fichier : « MAME [Diskette] », « MAME [Cartridge] »,
@@ -192,6 +224,22 @@ public:
             *error = QStringLiteral("cette distribution n'expose pas d'interface de "
                                     "réglages connue de ce frontend");
         return false;
+    }
+
+    // (7) Quels BIOS manquent, d'après l'hôte lui-même.
+    //
+    //     Liste VIDE = rien ne manque. Pour distinguer ce cas d'un échec, regarder `error`
+    //     ET la capacité : sans BiosCheck déclarée, cette liste ne veut rien dire.
+    //
+    //     `error` reçoit le message COMPLET (§15). Un vérificateur qui échoue ne doit pas
+    //     se lire comme « aucun BIOS ne manque » : c'est la même erreur de conception que
+    //     le filtre de langue qui renvoyait le catalogue entier en silence (§8).
+    virtual QList<MissingBios> missingBios(QString *error) const
+    {
+        if (error)
+            *error = QStringLiteral("cette distribution n'expose pas de vérificateur de "
+                                    "BIOS connu de ce frontend");
+        return {};
     }
 
     // Libellé de l'entrée de menu, propre à l'hôte — « Paramètres Batocera ». Vide quand la

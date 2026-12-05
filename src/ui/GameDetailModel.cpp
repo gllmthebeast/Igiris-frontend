@@ -32,7 +32,29 @@ void GameDetailModel::setCatalogue(const catalog::ExportDatabase *db)
 void GameDetailModel::setAdapter(const platform::PlatformAdapter *adapter)
 {
     m_adapter = adapter;
+    refreshMissingBios();
     emit capabilitiesChanged();
+}
+
+void GameDetailModel::refreshMissingBios()
+{
+    m_missingBios.clear();
+    m_biosError.clear();
+    if (!m_adapter || !m_adapter->supports(platform::Capability::BiosCheck))
+        return;
+
+    const auto manquants = m_adapter->missingBios(&m_biosError);
+    for (const platform::MissingBios &b : manquants) {
+        QVariantMap entry;
+        entry.insert(QStringLiteral("file"), b.file);
+        entry.insert(QStringLiteral("md5"), b.expectedMd5.join(QStringLiteral(" ou ")));
+        // « mismatch » et pas « absent » : le fichier EST là, c'est son empreinte qui ne
+        // correspond à aucune de celles que l'hôte attend. Les deux cas n'appellent pas le
+        // même geste, donc l'interface doit pouvoir les séparer.
+        entry.insert(QStringLiteral("mismatch"),
+                     b.issue == platform::MissingBios::Issue::Mismatch);
+        m_missingBios[b.system].append(entry);
+    }
 }
 
 void GameDetailModel::setLocalSystems(QHash<QString, platform::SystemEntry> systems)
@@ -248,6 +270,9 @@ void GameDetailModel::setGame(const QString &gameKey)
                 row.status = row.romPath.isEmpty() ? Red : Green;
                 if (!system->launchOptions.isEmpty())
                     row.launchLabel = system->launchOptions.first().label;
+                // Indexé sur le nom de système LOCAL, celui que l'hôte emploie : c'est la
+                // clé que son vérificateur imprime, donc un lookup et rien d'autre (§0).
+                row.missingBios = m_missingBios.value(system->name);
             }
 
             m_rows.append(row);
@@ -384,6 +409,8 @@ QVariant GameDetailModel::data(const QModelIndex &index, int role) const
         return row.driverStatus;
     case ReleaseYearRole:
         return row.releaseYear;
+    case MissingBiosRole:
+        return row.missingBios;
     default:
         return {};
     }
@@ -400,6 +427,7 @@ QHash<int, QByteArray> GameDetailModel::roleNames() const
         { LanguagesRole, "languages" },   { HardwareRole, "hardware" },
         { EmulatorsRole, "emulators" },   { DriverStatusRole, "driverStatus" },
         { ReleaseYearRole, "releaseYear" },
+        { MissingBiosRole, "missingBios" },
     };
 }
 

@@ -80,18 +80,20 @@ entièrement différent, ce qui ne se justifie qu'après validation du reste.
 ### L'adaptateur de plateforme
 
 **Décision à appliquer avant la première ligne de code.** Tout ce qui est spécifique à une
-distribution est isolé derrière une interface unique, qui expose exactement **six** choses :
+distribution est isolé derrière une interface unique, qui expose exactement **sept** choses :
 
 1. fournir les systèmes déclarés (les localiser **et** lire leur format) ;
 2. résoudre une clé de plateforme du catalogue vers le nom de système local ;
 3. localiser les dossiers de ROMs ;
 4. lancer — construire et exécuter la commande, substitution de `%ROM%` ;
 5. localiser l'export sur cet appareil ;
-6. **rendre la main à l'interface de réglages de l'hôte** (§7.1).
+6. **rendre la main à l'interface de réglages de l'hôte** (§7.1) ;
+7. **dire quels systèmes n'ont pas le BIOS qu'ils réclament** (§7.3).
 
-Elles étaient quatre au départ. Les deux dernières sont arrivées après coup, et chaque
+Elles étaient quatre au départ. Les trois dernières sont arrivées après coup, et chaque
 oubli avait un coût visible : sans la cinquième, l'appareil affichait « 0 jeux » ; sans la
-sixième, la machine devenait inconfigurable. Rien d'autre.
+sixième, la machine devenait inconfigurable ; sans la septième, un système **vert** pouvait
+ne rien lancer sans que rien ne le dise. Rien d'autre.
 
 Tout le reste du code — chargement du catalogue, matching par hash, calcul des statuts,
 interface QML — **ne sait pas sur quelle distribution il tourne**.
@@ -692,6 +694,61 @@ que le second, ce qui est beaucoup demander à quelqu'un qui découvre.
 > ⚠️ **Un thème ne peut pas faire ça.** Un thème ne fait que restyler l'écran d'accueil de
 > l'hôte — XML de mise en page, images, polices. Il ne peut ni embarquer un binaire, ni le
 > lancer. C'est un habillage, pas un véhicule.
+
+### 7.3 — « Vert » ne veut pas dire « lançable » : les BIOS
+
+Un système peut être **présent**, avec sa **ROM présente** — donc vert — et ne rien lancer
+du tout, parce qu'il lui manque un BIOS. L'utilisateur appuyait, l'écran revenait, et
+**rien ne l'expliquait**. C'est le même défaut que le bandeau de mise à jour qui s'arrêtait
+sur deux-points : une information que le code possède et qu'il garde pour lui.
+
+**L'hôte sait déjà, et c'est lui qu'on interroge.** Batocera embarque la liste des BIOS
+attendus par système **avec leurs empreintes MD5** (`usr/share/batocera/datainit/bios/readme.txt`)
+et le vérificateur qui les contrôle (`batocera-systems`, **110 systèmes** dans l'image 44,
+108 dans la 43.1). On lit son verdict ; on ne refait pas son travail.
+
+> **Pourquoi on n'embarque PAS notre propre table d'empreintes.** Elle périmerait à chaque
+> version de l'hôte — 108 → 110 systèmes entre deux images espacées de six mois — et
+> personne ne s'en apercevrait. C'est la règle du §0 appliquée à autre chose que le
+> catalogue : l'appareil fait des lookups, il ne tient pas de référentiel.
+
+**Deux états, que l'hôte distingue et qu'il ne faut pas aplatir :**
+
+| État | Ce que ça dit | Ce que l'utilisateur doit faire |
+|---|---|---|
+| **absent** | le fichier n'est pas là | se le procurer |
+| **empreinte ≠** | le fichier EST là, mais son empreinte ne correspond à **aucune** de celles attendues | l'examiner — variante non référencée, fichier corrompu, ou autre chose |
+
+Les confondre enverrait chercher un fichier qu'on possède déjà. La fiche les compte
+séparément : « ⚠ 6 BIOS manquants · 1 BIOS présent dont l'empreinte ne correspond pas ».
+
+**Capacité `BiosCheck`, déclarée seulement si le vérificateur est réellement là.** Sinon
+l'interface **se tait** : « aucun BIOS ne manque » est une affirmation qu'on ne peut pas
+tenir sans l'avoir vérifiée. Même règle que `HostSettings` (§7.1), et même raison.
+
+#### ⚠️ Le format de sortie a changé entre deux versions de l'hôte
+
+```
+43.1   MISSING  <md5>                bios/scph1001.bin
+44     UNTESTED <md5> or <md5>       bios/scph1001.bin
+```
+
+La 44 imprime **toutes** les empreintes acceptées. Un découpage « deuxième espace = début
+du chemin » met donc `or <md5>` dans le nom de fichier — c'est ce qu'a fait la première
+version du parser, **constaté en exerçant le cas sur l'image**, pas deviné. Et prendre le
+dernier mot ne marche pas non plus : `bios/Machines/COL - ColecoVision/coleco.rom` existe
+réellement dans la table.
+
+La seule règle qui tient les deux : **consommer en tête ce qui est une empreinte** (32
+hexadécimaux), le `-` qui dit « aucune » et les `or` qui les séparent ; **tout le reste est
+le chemin**, espaces compris. Les deux cas sont verrouillés par des tests, et leurs
+fixtures portent de **vraies** empreintes de 32 caractères — la première version écrivait
+`abc`, que le parser rangeait à juste titre dans le chemin : le test échouait sur sa propre
+invention (§7.1.1).
+
+`igiris-frontend --bios [racine]` imprime le rapport sans écran, sur l'appareil comme dans
+une image montée. **Ce n'est pas une liste de BIOS à se procurer** : c'est le constat de
+l'hôte, recopié.
 
 ### 7.2 — La porte de sortie, au démarrage
 

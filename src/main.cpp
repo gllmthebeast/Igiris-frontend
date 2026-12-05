@@ -53,6 +53,62 @@ void printVersion()
 // Sans écran, donc utilisable sur une machine de build comme sur l'appareil. Le chemin
 // peut être donné en argument — c'est ce qui permet d'inspecter le fichier d'une autre
 // distribution sans être dessus.
+// « --bios » : ce que l'HÔTE dit des BIOS qui lui manquent (§1, responsabilité 7).
+//
+// Sans écran, comme --systems, et pour la même raison : c'est le seul moyen de vérifier
+// sur un appareil réel — ou dans une image montée — que l'adaptateur parle bien au
+// vérificateur de la distribution. Cette sortie N'EST PAS une liste de BIOS à se procurer :
+// c'est le constat de l'hôte, recopié.
+int runBiosCommand(const QString &rootPrefix)
+{
+    auto adapter = igiris::platform::detectAdapter(
+        rootPrefix.isEmpty() ? QStringLiteral("/") : rootPrefix);
+    if (!adapter) {
+        std::fprintf(stderr, "✗ aucune distribution reconnue sous « %s »\n",
+                     rootPrefix.isEmpty() ? "/" : qPrintable(rootPrefix));
+        return 1;
+    }
+    std::printf("adaptateur : %s\n", qPrintable(adapter->displayName()));
+
+    if (!adapter->supports(igiris::platform::Capability::BiosCheck)) {
+        // Capacité non déclarée : on le DIT. L'interface, elle, se taira — mais un
+        // diagnostic silencieux ne servirait à rien.
+        QString pourquoi;
+        adapter->missingBios(&pourquoi);
+        std::printf("vérification des BIOS indisponible : %s\n", qPrintable(pourquoi));
+        return 0;
+    }
+
+    QString    erreur;
+    const auto manquants = adapter->missingBios(&erreur);
+    if (!erreur.isEmpty()) {
+        std::fprintf(stderr, "✗ %s\n", qPrintable(erreur));
+        return 1;
+    }
+    if (manquants.isEmpty()) {
+        std::printf("aucun BIOS manquant d'après l'hôte.\n");
+        return 0;
+    }
+
+    QString courant;
+    int     absents = 0, douteux = 0;
+    for (const auto &b : manquants) {
+        if (b.system != courant) {
+            courant = b.system;
+            std::printf("\n%s\n", qPrintable(courant));
+        }
+        const bool mismatch = b.issue == igiris::platform::MissingBios::Issue::Mismatch;
+        mismatch ? ++douteux : ++absents;
+        std::printf("  %-9s %-36s %s\n", mismatch ? "empreinte" : "absent",
+                    b.expectedMd5.isEmpty()
+                        ? "-"
+                        : qPrintable(b.expectedMd5.join(QStringLiteral(" ou "))),
+                    qPrintable(b.file));
+    }
+    std::printf("\n%d absent(s) · %d dont l'empreinte ne correspond pas\n", absents, douteux);
+    return 0;
+}
+
 int runSystemsCommand(const QString &explicitPath)
 {
     QString path = explicitPath;
@@ -871,6 +927,11 @@ int main(int argc, char *argv[])
             const QString path = (i + 1 < argc) ? QString::fromLocal8Bit(argv[i + 1])
                                                 : QString();
             return runSystemsCommand(path);
+        }
+        if (std::strcmp(argv[i], "--bios") == 0) {
+            const QString root = (i + 1 < argc) ? QString::fromLocal8Bit(argv[i + 1])
+                                                : QString();
+            return runBiosCommand(root);
         }
     }
 
